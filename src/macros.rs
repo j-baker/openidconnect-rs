@@ -265,15 +265,14 @@ macro_rules! new_secret_type {
         #[cfg(any(test, feature = "timing-resistant-secret-traits"))]
         impl PartialEq for $name {
             fn eq(&self, other: &Self) -> bool {
-                <sha2::Sha256 as sha2::Digest>::digest(&self.0)
-                  == <sha2::Sha256 as sha2::Digest>::digest(&other.0)
+                $crate::core::crypto::sha256(&self.0) == $crate::core::crypto::sha256(&other.0)
             }
         }
 
         #[cfg(feature = "timing-resistant-secret-traits")]
         impl std::hash::Hash for $name {
             fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
-                <sha2::Sha256 as sha2::Digest>::digest(&self.0).hash(state)
+                std::hash::Hash::hash(&$crate::core::crypto::sha256(&self.0), state)
             }
         }
 

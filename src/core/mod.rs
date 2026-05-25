@@ -34,7 +34,7 @@ pub use oauth2::basic::{
 };
 pub use oauth2::StandardRevocableToken as CoreRevocableToken;
 
-mod crypto;
+pub(crate) mod crypto;
 
 // Private purely for organizational reasons; exported publicly above.
 mod jwk;

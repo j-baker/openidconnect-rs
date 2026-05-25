@@ -14,7 +14,27 @@ and [many other providers](https://openid.net/certification/#OPENID-OP-P).
 
 API documentation and examples are available on [docs.rs](https://docs.rs/openidconnect).
 
+## Cryptographic backend
+
+JSON Web Signature (JWS) operations (RSA, HMAC, ECDSA and EdDSA signing/verification and the
+associated digests) are provided by [ring](https://crates.io/crates/ring) by default.
+
+To use [aws-lc-rs](https://crates.io/crates/aws-lc-rs) instead, disable the default features and
+enable the `aws-lc-rs` feature (re-enabling any other features you need):
+
+```toml
+[dependencies]
+openidconnect = { version = "...", default-features = false, features = ["aws-lc-rs", "reqwest", "rustls-tls"] }
+```
+
+Exactly one of the `ring` or `aws-lc-rs` features must be enabled; building with neither is a
+compile error. RSA keys must be at least 2048 bits, and (unlike previous releases) RSASSA-PSS
+signatures use a randomized salt and are therefore non-deterministic.
+
 ## Minimum Supported Rust Version (MSRV)
+
+Releases using the `ring`/`aws-lc-rs` cryptographic backends require Rust **1.71** (raised from
+1.65; the `ring` backend alone requires 1.66, while `aws-lc-rs` requires 1.71).
 
 The MSRV for *3.3* and newer releases of this crate is Rust **1.65**.
 

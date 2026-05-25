@@ -10,7 +10,6 @@ use crate::{
 use chrono::{DateTime, Utc};
 use serde::de::DeserializeOwned;
 use serde::Serialize;
-use sha2::{Digest, Sha256};
 use thiserror::Error;
 
 use std::collections::HashSet;
@@ -503,7 +502,9 @@ impl NonceVerifier for &Nonce {
     fn verify(self, nonce: Option<&Nonce>) -> Result<(), String> {
         if let Some(claims_nonce) = nonce {
             // Avoid timing side-channel.
-            if Sha256::digest(claims_nonce.secret()) != Sha256::digest(self.secret()) {
+            if crate::core::crypto::sha256(claims_nonce.secret())
+                != crate::core::crypto::sha256(self.secret())
+            {
                 return Err("nonce mismatch".to_string());
             }
         } else {

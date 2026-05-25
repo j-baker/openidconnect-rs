@@ -8,7 +8,9 @@ license = "MIT"
 repository = "https://github.com/ramosbugs/openidconnect-rs"
 edition = "2021"
 readme = "README.md"
-rust-version = "1.65"
+# Minimum supported Rust version. Raised to 1.71 by the aws-lc-rs backend; the default ring backend
+# itself only requires 1.66.
+rust-version = "1.71"
 
 [package.metadata.docs.rs]
 all-features = true
@@ -19,8 +21,13 @@ maintenance = { status = "actively-developed" }
 [features]
 accept-rfc3339-timestamps = []
 accept-string-booleans = []
+# Cryptographic backend. Exactly one of `ring` (the default) or `aws-lc-rs` must
+# be enabled. To use aws-lc-rs instead, disable default features and enable the
+# `aws-lc-rs` feature (re-enabling any other features you need).
+aws-lc-rs = ["dep:aws-lc-rs"]
+ring = ["dep:ring"]
 curl = ["oauth2/curl"]
-default = ["reqwest", "rustls-tls"]
+default = ["reqwest", "rustls-tls", "ring"]
 native-tls = ["oauth2/native-tls"]
 reqwest = ["oauth2/reqwest"]
 reqwest-blocking = ["oauth2/reqwest-blocking"]
@@ -53,13 +60,15 @@ http = "1.0"
 itertools = "0.14"
 log = "0.4"
 oauth2 = { version = "5.0.0", default-features = false }
-rand = "0.8.5"
-hmac = "0.12.1"
-rsa = "0.9.2"
-sha2 = { version = "0.10.6", features = ["oid"] } # Object ID needed for pkcs1v15 padding
-p256 = "0.13.2"
-p384 = "0.13.0"
-dyn-clone = "1.0.10"
+# Cryptographic backends. Selected via the `ring` / `aws-lc-rs` features; both
+# expose ring-compatible `signature`, `digest`, `hmac` and `rand` modules.
+ring = { version = "0.17", optional = true }
+aws-lc-rs = { version = "1", optional = true }
+# PKCS#1/PKCS#8 PEM/DER parsing for private signing keys. These are format-only crates (no
+# cryptographic primitives); the backend above performs the actual signing. ring/aws-lc-rs only
+# accept DER, so we use these to decode PEM and to read the RSA public components for the JWK.
+pkcs1 = "0.7"
+pkcs8 = { version = "0.10", features = ["pem"] }
 serde = "1.0"
 serde_json = "1.0"
 serde_path_to_error = "0.1"
@@ -67,8 +76,11 @@ serde_plain = "1.0"
 serde_with = "3"
 serde-value = "0.7"
 url = { version = "2.4", features = ["serde"] }
-subtle = "2.4"
-ed25519-dalek = { version = "2.0.0", features = ["pem"] }
+
+# On the wasm32-unknown-unknown target ring's `SystemRandom` is only available with a JS-backed
+# `getrandom`, so enable the corresponding ring feature there.
+[target.'cfg(all(target_arch = "wasm32", target_os = "unknown"))'.dependencies]
+ring = { version = "0.17", optional = true, features = ["wasm32_unknown_unknown_js"] }
 
 [dev-dependencies]
 color-backtrace = { version = "0.5" }

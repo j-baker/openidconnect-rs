@@ -13,9 +13,6 @@ use crate::{JsonWebKey, JsonWebKeyId, JsonWebTokenAlgorithm, PrivateSigningKey, 
 
 use base64::prelude::BASE64_STANDARD;
 use base64::Engine;
-use rand::rngs::mock::StepRng;
-use rand::{CryptoRng, RngCore};
-use rsa::rand_core;
 
 #[test]
 fn test_core_jwk_deserialization_rsa() {
@@ -717,6 +714,7 @@ fn expect_ed_sig(
     public_key.verify_signature(alg, message, &sig).unwrap();
 }
 
+// Verifies a deterministic signature (RSASSA-PKCS1-v1_5) against a known test vector.
 fn expect_rsa_sig(
     private_key: &CoreRsaPrivateSigningKey,
     message: &[u8],
@@ -730,23 +728,16 @@ fn expect_rsa_sig(
     public_key.verify_signature(alg, message, &sig).unwrap();
 }
 
-#[derive(Clone)]
-struct TestRng(StepRng);
-
-impl CryptoRng for TestRng {}
-impl RngCore for TestRng {
-    fn next_u32(&mut self) -> u32 {
-        self.0.next_u32()
-    }
-    fn next_u64(&mut self) -> u64 {
-        self.0.next_u64()
-    }
-    fn fill_bytes(&mut self, dest: &mut [u8]) {
-        self.0.fill_bytes(dest)
-    }
-    fn try_fill_bytes(&mut self, dest: &mut [u8]) -> Result<(), rand_core::Error> {
-        self.0.try_fill_bytes(dest)
-    }
+// RSASSA-PSS uses a randomized salt, so signatures are non-deterministic; we can only check that
+// a freshly produced signature round-trips through verification.
+fn expect_rsa_sig_roundtrip(
+    private_key: &CoreRsaPrivateSigningKey,
+    message: &[u8],
+    alg: &CoreJwsSigningAlgorithm,
+) {
+    let sig = private_key.sign(alg, message).unwrap();
+    let public_key = private_key.as_verification_key();
+    public_key.verify_signature(alg, message, &sig).unwrap();
 }
 
 #[test]
@@ -792,10 +783,8 @@ fn test_ed_signing() {
 
 #[test]
 fn test_rsa_signing() {
-    let private_key = CoreRsaPrivateSigningKey::from_pem_internal(
+    let private_key = CoreRsaPrivateSigningKey::from_pem(
         TEST_RSA_KEY,
-        // Constant salt used for PSS test vectors below.
-        Box::new(TestRng(StepRng::new(127, 0))),
         Some(JsonWebKeyId::new("test_key".to_string())),
     )
     .unwrap();
@@ -848,35 +837,21 @@ fn test_rsa_signing() {
             kfR7kXV0dIbAvZXDa1uuIOlVDIRfF93rxme1Ze46Dywan+zfsGCcpFfFAsnGLsgNDmATB8IS1lTf1SGMoA==",
     );
 
-    expect_rsa_sig(
-            &private_key,
-            message,
-            &CoreJwsSigningAlgorithm::RsaSsaPssSha256,
-            "sPwTRDAOGOZr0ofAL/lMSXaR5L5aoFANLei4bqAQFHiFxDDrWZZ28MZiunwCGakOM8Itwas+sIX6vo3VTy9d5Bh\
-            Cotb/gY5DhMX/iZJubfS8U1fB8rFWXDpREeAegGvXPjBd0A4M6z9it9Tss43dYqO12mYEpz6rFvbHJKSR9Hnmak4\
-            F8TcuZswYtjhHhiib05PGjeJTo/5F15WtR7RYK4slYGOU4mf5wzZSpfgifJ2XjyQQe6oCFvVXftVtiQhEljHiEGv\
-            GZH5y4FA7h06PqkHMwQEnRsBhVm4pUqRi641tglZ3HZcoxYUE8AdMX7ltJzy/vpOew2bVGoF3mUnlZw==",
-        );
-
-    expect_rsa_sig(
-            &private_key,
-            message,
-            &CoreJwsSigningAlgorithm::RsaSsaPssSha384,
-            "m0EsYFpNa5YjvEYPcfUpXPMqAWmWmkTaQiyK2HZ9Ejt+cBO/S5jcVqd0y2rCDMV1DpSb/JI8uhwp+qYm/2YKpIa\
-            zp+u9PpjlL3jvYn19WbwJTCztJ9XSjcEbtkf1fS/d/BU7FgQzYIE0k++QqHjgzkTI5+2XLYX2WP5dc0r67Or5xaF\
-            0ixL1edpEDKfgF3jiKuLmR2dv4MWHPLYRb1I0zm5C/E7g57DfJT4uNzmLX9gTGr4xe6CxVEYy4eFdE+q1O5J6RXd\
-            FZnl4qFK9+x1pk0dhWkpIEaKhweI7YP79iFPnAiUnRM6BsdY+puwjGlaaGtYVFcuPO4uXEXtB1AnsEQ==",
-        );
-
-    expect_rsa_sig(
-            &private_key,
-            message,
-            &CoreJwsSigningAlgorithm::RsaSsaPssSha512,
-            "N8BMNKm1dMOm0/BLzAjtnzvRlVtzgO8fUeKnfvUtK8XWeII5nk74hE3AoAJNPLuTninYtfaF68Supu5CsCJAqO9\
-            1JnVvG8P1DX19iCTzJ83o69+kluBIz7x0l796RysDhqcjybGC+fj0M5MpgkNNcKlNwRixus3sfgCgh3mEB+E1Q11\
-            hQKjCTdyOcqzGoima+Na17VBWzU3XXLvB328UfkV2nswBlLUsZMT3I4n/aIziENQCLVPlLdX8z+1NjHSAgd9rZMf\
-            gfy0eMsjNuQpqPzVW3mbxlCMMVWpd8LKBprfa291xEk1wwvJCuU9EK7QmQPmYa1HAh+E+R2Dw3ibHdA==",
-        );
+    expect_rsa_sig_roundtrip(
+        &private_key,
+        message,
+        &CoreJwsSigningAlgorithm::RsaSsaPssSha256,
+    );
+    expect_rsa_sig_roundtrip(
+        &private_key,
+        message,
+        &CoreJwsSigningAlgorithm::RsaSsaPssSha384,
+    );
+    expect_rsa_sig_roundtrip(
+        &private_key,
+        message,
+        &CoreJwsSigningAlgorithm::RsaSsaPssSha512,
+    );
 
     assert_eq!(
         private_key.sign(&CoreJwsSigningAlgorithm::HmacSha256, message),
@@ -927,6 +902,108 @@ fn test_rsa_pss_signing() {
         .unwrap();
 
     assert_ne!(sig1, sig2);
+}
+
+// A valid 2048-bit RSA key, but encoded as PKCS#8 rather than PKCS#1. `from_pem` only accepts
+// PKCS#1 (`RSA PRIVATE KEY`), matching the contract from before the ring migration.
+const RSA_2048_PKCS8_PEM: &str = "-----BEGIN PRIVATE KEY-----
+MIIEvwIBADANBgkqhkiG9w0BAQEFAASCBKkwggSlAgEAAoIBAQDgsSUdpzXM3Z/Q
+TV7vaFND79Mgq362Z7H2p2uTtLXMKHhJCYUZjMwQ+Es6x7SAcBilcq35XRCObaWP
+H7YCyTfvbuEdk0EyTOLUgSK4ZwcLNea6U1zheqQVdG4hXRpMLC+QsqlmRgVSadKS
+Hr3+4S7ngTVU/YVfUAvdvqZqPtHzqNXXmk9THXAWMWavJnvancGGYOhxYh8fRtH7
+rdeAtH0RlX19wWUxNm54YU46dlur82BsDw/SFQtrW301DNvv1AzlW+od7dlMm5cI
+6fTRR9J1KDIXOckeZQvd1pTSXsCstkFNZkROIQTb2DUzAVCHCSNgiI0RM2DEe/ii
+TYkU7bp9AgMBAAECggEBAKlByAvGYaipajGnltQRamfKyOfbR+BvzIdZJphlkGzy
+L2oVWcYdYbuGzmTA+x+lUWuQL62ghVBFGGnwIVOH8DLU+48j1gDmGhiqDlWKhqvT
+NrM1CMpxcBkZU7yePakTv+DoNONt66RhQtX/gm/1gTezBVG4iDd8PPQVIZb3K4C3
+TMPQZq9Hqq3RPF6STPnnY7+C7FP7WsHNAEblp7rHNwXpMyLJ0uy+QCx5+yOD4w1j
+9FmjdH2uv/r877VsacsBskFQ/HR6fjapR7xYmOeSSkDSVHQ1H7cBnUGFUktbD/Eq
+Pq41ZRKcDUOyjaUyrgyRRfJ65Kdy4oa/BmwSqwUQlwECgYEA8nD5gySbe5MkCjDv
+Q/ln3zy8u4uXQTgWVI9Ns9rspW2Y/Ek6J5vbPnUIFY+DOcVusHAxuLxOS+vUN0aM
+lOHGwp98+YTVHaI31AKchr4kMfNRJeOaVtuuTD/bEC2Ptre0xOfBBkwgirqVtWk3
+fk+Dg2fqXyQ1FS5N9oZ0XuWcHgkCgYEA7UINuPnfXiTnZEsH6F+3FBMYpMBqq84C
+eRa4l03BnD/3ZY5Q8wsfzEVBiSkRN0y9rYx66FDf8PBB5beYjMsJXQIcLqv6OmTy
+jy51JQ+4i9+SKAD2VfJkq5r7dPWND8jQSUk1ImuyvGxY72yHowL2/RWHM5jS7xFr
+9YXgbeOCFdUCgYEA18Xky+tQ1nLmqItU59KZt/1+nAxo2grpFOlV5rT52WHpvuAN
+eiMkxjmysD3CNTCaiz3PgvNVXAzQG0IW7IrlM2JvAERQyMcPmQmZ9fJUlIBRwL8J
+JjTus75BYeyq85wcrwL0sH4gmFfn1kWGtkxeaB2cYoD/HZLQoJCaEbuZbsECgYEA
+4iA4b/pG97V4jFAuozzGgu2IaU2y3Tglhz8ug5ZqVv9oTXSMlngdwFSpl456iBgu
+F8ByTAT4yuxSAh0v2dCRhgHC1oC2pv0baXe/0qjfHQDijhoMrfGuHRhDXT/DSC3+
+xjpt1/aJjag+Q0NPKwBiYugnyfd34r7aBFGqi1Fw5FkCgYBTDfrinXWO1AwUS+N2
+EoZRxedylYK7IQdFcJwa1cbMTK8IOMsChucj+HzZoJxgyi5Tdn0dJ2qMhKKgYSQ6
+mbdzG+ASpCfQ71jjDODLP6Dkra1WZGVmPNc2oqAtERksEvjDaHL8Ea3XVPJX0eqO
+Wfo5vgnmXoZqe8ohFAC9FYFyoA==
+-----END PRIVATE KEY-----
+";
+
+// A valid RSA key in PKCS#1 form, but only 1024 bits. The cryptographic backend rejects moduli
+// smaller than 2048 bits.
+const RSA_1024_PKCS1_PEM: &str = "-----BEGIN RSA PRIVATE KEY-----
+MIICXQIBAAKBgQDeshAYcJYP2LzunLHsk0qhqZ1LEfmys5EBHWVFjK0/pr9s5/S6
+66E/7+lBVaNvB/axm1O2nSvWQyi7D/sa/fNck/yfdYQ/4zWJUoqy9p8nmIni42/A
+rLN0ILkaU7wuS+AjEuE8ZE3ssdZIGsYxnvbeSmdM1mzoWL4CRMBYPQsNyQIDAQAB
+AoGBALndT8W2Ieiz8mwMaAuVm1J2KAvBwu+9IycVC7MSiH55g4c3yXBAvWKJr9qR
+yUggE2uEwkfFwhKgFtyZp/CNR5DMd142o/ZPoLxJIS3VUc3NpnDWVi6pJbh3LKPi
+mqQ/WTG5e6RrpK0e4wVXqLlolP85HeFaWW5c3c5JeSRCE9VJAkEA8KLUCqz9IVv4
+BHB46ZeGUKktSO9pCoR1VPYKzjfWJpgrKiWRfljSK460RkoBZgGKwDhMEJl9O1jJ
+7PW6/cYkhwJBAOzp/8VAxIrVWK8iwk8nbB2h+4NsRzMcOE/cgcBJ/K8xGuU8NzJV
+ecKbdw/i7vbj3E4rGPWNIvQT0N25WGxSHy8CQBfGTqLbYosINiHiJuAVW2zeuh2p
+obwrSBhj0r97HspjYGhim9Ra3DD3gXIsX6T/ZAEHzuQY9hmF9TVXNelayUMCQQDs
+HXqP+LDpPSAZzCakBMI39kxY+v0q7yEgVr/qCNMRN3t6o7zPKWkkjxTmfGF1JjtW
+nJVPhM4lO+qaUDLUIjR5AkBvb7WOWVx208qdF2IcM4rOuaLfIueIMBwt/HJlGBHA
+Q7Qr3osI1ks9jec+jfkHRcCyTC3mra3S+HccffFzj+vV
+-----END RSA PRIVATE KEY-----
+";
+
+// `from_pem` must reject a PKCS#8-encoded RSA key, preserving the PKCS#1-only contract.
+#[test]
+fn test_rsa_pkcs8_pem_rejected() {
+    assert!(CoreRsaPrivateSigningKey::from_pem(RSA_2048_PKCS8_PEM, None).is_err());
+}
+
+// The backend rejects RSA keys with a modulus smaller than 2048 bits.
+#[test]
+fn test_rsa_key_below_2048_bits_rejected() {
+    assert!(CoreRsaPrivateSigningKey::from_pem(RSA_1024_PKCS1_PEM, None).is_err());
+}
+
+// Malformed PEM (no armor, or armor wrapping non-DER) is rejected rather than panicking.
+#[test]
+fn test_rsa_malformed_pem_rejected() {
+    assert!(CoreRsaPrivateSigningKey::from_pem("this is not a PEM document", None).is_err());
+    assert!(CoreRsaPrivateSigningKey::from_pem(
+        "-----BEGIN RSA PRIVATE KEY-----\nbm90IGRlcg==\n-----END RSA PRIVATE KEY-----\n",
+        None,
+    )
+    .is_err());
+}
+
+// EdDSA key loading requires a PKCS#8 (`PRIVATE KEY`) document; a PKCS#1 RSA key is rejected.
+#[test]
+fn test_eddsa_non_pkcs8_pem_rejected() {
+    assert!(CoreEdDsaPrivateSigningKey::from_ed25519_pem(RSA_1024_PKCS1_PEM, None).is_err());
+}
+
+// A v2 PKCS#8 Ed25519 key carries the public key, so loading it exercises the validated
+// `from_pkcs8` path (as opposed to the v1 `from_pkcs8_maybe_unchecked` fallback).
+const ED25519_V2_PKCS8_PEM: &str = "-----BEGIN PRIVATE KEY-----
+MFECAQEwBQYDK2VwBCIEIKu71dulTQ7uxudjPvJ6HCHjsTNMxMMqbPs7AyNH0PJA
+gSEAOGTKRSyUPW3iEaKtp4UIsgjEJ+vK39jTmcuOwJzor6Q=
+-----END PRIVATE KEY-----
+";
+
+#[test]
+fn test_ed25519_v2_pkcs8_key_loads_and_signs() {
+    let private_key = CoreEdDsaPrivateSigningKey::from_ed25519_pem(ED25519_V2_PKCS8_PEM, None)
+        .expect("v2 PKCS#8 Ed25519 key should load");
+    let message = b"v2 pkcs8";
+    let sig = private_key
+        .sign(&CoreJwsSigningAlgorithm::EdDsa, message)
+        .unwrap();
+    private_key
+        .as_verification_key()
+        .verify_signature(&CoreJwsSigningAlgorithm::EdDsa, message, &sig)
+        .unwrap();
 }
 
 // Tests that JsonWebKeySet ignores unsupported keys during deserialization so that clients can

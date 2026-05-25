@@ -156,16 +156,18 @@
 //!   CoreUserInfoClaims,
 //! };
 //! # #[cfg(feature = "reqwest-blocking")]
-//! use openidconnect::reqwest;
+//! use openidconnect::{reqwest, ReqwestBlockingClient};
 //! use url::Url;
 //!
 //! # #[cfg(feature = "reqwest-blocking")]
 //! # fn err_wrapper() -> Result<(), anyhow::Error> {
-//! let http_client = reqwest::blocking::ClientBuilder::new()
-//!     // Following redirects opens the client up to SSRF vulnerabilities.
-//!     .redirect(reqwest::redirect::Policy::none())
-//!     .build()
-//!     .expect("Client should build");
+//! let http_client = ReqwestBlockingClient::from(
+//!     reqwest::blocking::ClientBuilder::new()
+//!         // Following redirects opens the client up to SSRF vulnerabilities.
+//!         .redirect(reqwest::redirect::Policy::none())
+//!         .build()
+//!         .expect("Client should build"),
+//! );
 //!
 //! // Use OpenID Connect Discovery to fetch the provider metadata.
 //! let provider_metadata = CoreProviderMetadata::discover(
@@ -526,17 +528,19 @@
 //!   CoreResponseType,
 //! };
 //! # #[cfg(feature = "reqwest")]
-//! use openidconnect::reqwest;
+//! use openidconnect::{reqwest, ReqwestClient};
 //! use url::Url;
 //!
 //!
 //! # #[cfg(feature = "reqwest")]
 //! # async fn err_wrapper() -> Result<(), anyhow::Error> {
-//! let http_client = reqwest::ClientBuilder::new()
-//!     // Following redirects opens the client up to SSRF vulnerabilities.
-//!     .redirect(reqwest::redirect::Policy::none())
-//!     .build()
-//!     .expect("Client should build");
+//! let http_client = ReqwestClient::from(
+//!     reqwest::ClientBuilder::new()
+//!         // Following redirects opens the client up to SSRF vulnerabilities.
+//!         .redirect(reqwest::redirect::Policy::none())
+//!         .build()
+//!         .expect("Client should build"),
+//! );
 //!
 //! // Use OpenID Connect Discovery to fetch the provider metadata.
 //! let provider_metadata = CoreProviderMetadata::discover_async(
@@ -690,7 +694,11 @@ pub use oauth2::CurlHttpClient;
 compile_error!("wasm32 is not supported with the `curl` feature. Use the `reqwest` backend or a custom backend for wasm32 support");
 
 #[cfg(any(feature = "reqwest", feature = "reqwest-blocking"))]
-pub use oauth2::reqwest;
+pub use ::reqwest;
+#[cfg(any(feature = "reqwest", feature = "reqwest-blocking"))]
+pub use oauth2_reqwest::ReqwestClient;
+#[cfg(feature = "reqwest-blocking")]
+pub use oauth2_reqwest::ReqwestBlockingClient;
 
 #[cfg(feature = "ureq")]
 pub use oauth2::ureq;

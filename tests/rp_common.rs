@@ -97,8 +97,9 @@ pub fn http_client(request: HttpRequest) -> Result<HttpResponse, HttpClientError
         || -> Result<HttpResponse, HttpClientError<reqwest::Error>> {
             #[cfg(feature = "reqwest-blocking")]
             {
-                use openidconnect::SyncHttpClient;
-                reqwest::blocking::Client::default().call(clone_request(&request))
+                use openidconnect::{ReqwestBlockingClient, SyncHttpClient};
+                ReqwestBlockingClient::from(reqwest::blocking::Client::default())
+                    .call(clone_request(&request))
             }
             #[cfg(not(feature = "reqwest-blocking"))]
             {

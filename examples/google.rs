@@ -23,8 +23,8 @@ use openidconnect::core::{
 use openidconnect::reqwest;
 use openidconnect::{
     AdditionalProviderMetadata, AuthenticationFlow, AuthorizationCode, ClientId, ClientSecret,
-    CsrfToken, IssuerUrl, Nonce, OAuth2TokenResponse, ProviderMetadata, RedirectUrl, RevocationUrl,
-    Scope,
+    CsrfToken, IssuerUrl, Nonce, OAuth2TokenResponse, ProviderMetadata, RedirectUrl,
+    ReqwestBlockingClient, RevocationUrl, Scope,
 };
 use serde::{Deserialize, Serialize};
 use url::Url;
@@ -84,14 +84,16 @@ fn main() {
             unreachable!();
         });
 
-    let http_client = reqwest::blocking::ClientBuilder::new()
-        // Following redirects opens the client up to SSRF vulnerabilities.
-        .redirect(reqwest::redirect::Policy::none())
-        .build()
-        .unwrap_or_else(|err| {
-            handle_error(&err, "Failed to build HTTP client");
-            unreachable!();
-        });
+    let http_client = ReqwestBlockingClient::from(
+        reqwest::blocking::ClientBuilder::new()
+            // Following redirects opens the client up to SSRF vulnerabilities.
+            .redirect(reqwest::redirect::Policy::none())
+            .build()
+            .unwrap_or_else(|err| {
+                handle_error(&err, "Failed to build HTTP client");
+                unreachable!();
+            }),
+    );
 
     // Fetch Google's OpenID Connect discovery document.
     //
